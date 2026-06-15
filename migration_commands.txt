@@ -1,0 +1,31 @@
+# SQLite -> MySQL migration commands used for myApp
+
+# 1) Back up the requested SQLite source. Verify hashes match after this step.
+Copy-Item -LiteralPath database\database.sqlite -Destination database\backup.sqlite -Force
+Get-FileHash database\database.sqlite,database\backup.sqlite -Algorithm SHA256
+
+# 2) Export the raw SQLite dump with sqlite3 CLI
+& C:\xampp\MercuryMail\sqlite3.exe database\database.sqlite ".dump" > database\dump.sql
+Copy-Item -LiteralPath database\dump.sql -Destination database\dump_sqlite_raw.sql -Force
+
+# 3) Convert database/dump.sql to MySQL-compatible SQL.
+# This removes PRAGMA/transaction lines, uses backticks, converts AUTO_INCREMENT,
+# emits InnoDB/utf8mb4 tables, preserves IDs, restores indexes/foreign keys,
+# and syncs AUTO_INCREMENT values.
+php convert_sqlite_to_mysql.php
+
+# 4) Create the MySQL database
+& C:\xampp\mysql\bin\mysql.exe --protocol=tcp --host=127.0.0.1 --port=3306 -u root -e "CREATE DATABASE IF NOT EXISTS carrental CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+
+# 5) Import into MySQL
+& C:\xampp\mysql\bin\mysql.exe --protocol=tcp --host=127.0.0.1 --port=3306 -u root --default-character-set=utf8mb4 carrental -e "source C:/xampp/htdocs/car-rental-system/myApp/database/dump.sql"
+
+# 6) Laravel config, cache, and pending Laravel migrations
+php artisan config:clear
+php artisan cache:clear
+php artisan migrate --force
+
+# 7) Verification examples
+& C:\xampp\MercuryMail\sqlite3.exe database\database.sqlite "SELECT 'users', COUNT(*), COALESCE(MIN(id), ''), COALESCE(MAX(id), '') FROM users UNION ALL SELECT 'cars', COUNT(*), COALESCE(MIN(id), ''), COALESCE(MAX(id), '') FROM cars UNION ALL SELECT 'bookings', COUNT(*), COALESCE(MIN(id), ''), COALESCE(MAX(id), '') FROM bookings UNION ALL SELECT 'payment_methods', COUNT(*), COALESCE(MIN(id), ''), COALESCE(MAX(id), '') FROM payment_methods;"
+& C:\xampp\mysql\bin\mysql.exe --protocol=tcp --host=127.0.0.1 --port=3306 -u root -N carrental -e "SELECT 'users',COUNT(*),COALESCE(MIN(id),''),COALESCE(MAX(id),'') FROM users UNION ALL SELECT 'cars',COUNT(*),COALESCE(MIN(id),''),COALESCE(MAX(id),'') FROM cars UNION ALL SELECT 'bookings',COUNT(*),COALESCE(MIN(id),''),COALESCE(MAX(id),'') FROM bookings UNION ALL SELECT 'payment_methods',COUNT(*),COALESCE(MIN(id),''),COALESCE(MAX(id),'') FROM payment_methods;"
+php artisan migrate:status
